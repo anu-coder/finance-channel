@@ -183,6 +183,10 @@ label{display:block;font-family:var(--font-mono);font-size:12px;letter-spacing:.
 input,select,textarea{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1.5px solid var(--rule);border-radius:4px;background:#fff;color:var(--ink)}
 input:focus,select:focus,textarea:focus{border-color:var(--ink);outline:none;box-shadow:0 0 0 3px #f2a51655}
 textarea{min-height:110px;resize:vertical}
+.row-submit{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.send-status{font-size:15px;color:var(--ink-soft)}
+.send-status.ok{color:#1d6b46;font-weight:600}
+.send-status.err{color:var(--khata);font-weight:600}
 .out{grid-column:1/-1;display:none;border:1.5px dashed var(--khata);padding:16px;background:#fff6f5}
 .out.show{display:block}
 .out pre{white-space:pre-wrap;font-family:var(--font-mono);font-size:13px;margin:0 0 12px}
@@ -494,7 +498,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
     <div>
       <span class="kicker mono">Start a collaboration</span>
       <h2>Tell me about your brand.</h2>
-      <p class="intro">Fill in the brief and I'll reply with a story idea and rates, usually within two working days.</p>
+      <p class="intro">Send me your brief here and it lands straight in my inbox. I'll reply with a story idea and rates, usually within two working days.</p>
       <ul class="reach" id="reach"></ul>
     </div>
 
@@ -512,7 +516,8 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
         </select>
       </div>
       <div class="full"><label for="f-msg">What should viewers learn or do?</label><textarea id="f-msg" name="message" placeholder="Product, key message, timeline, budget range"></textarea></div>
-      <div class="full"><button class="btn ink" type="submit">Prepare my brief</button></div>
+      <input type="text" name="_honey" id="f-honey" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
+      <div class="full row-submit"><button class="btn ink" type="submit" id="send-btn">Send my brief</button><span id="send-status" class="send-status" role="status" aria-live="polite"></span></div>
       <div class="out" id="out" aria-live="polite">
         <pre id="out-text"></pre>
         <div class="row">
@@ -576,22 +581,47 @@ document.getElementById("reach").innerHTML = [
 document.getElementById("linkedin-link").href = CONFIG.linkedin;
 
 
-/* brief form */
+/* brief form: sends via FormSubmit; falls back to a ready-to-send email if sending fails */
 const form = document.getElementById("brief");
-form.addEventListener("submit", e => {
+const statusEl = document.getElementById("send-status");
+const sendBtn = document.getElementById("send-btn");
+function showFallback(d, subject, body) {
+  document.getElementById("out-text").textContent = `To: ${CONFIG.email}\nSubject: ${subject}\n\n${body}`;
+  document.getElementById("mail-btn").href = `mailto:${CONFIG.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  document.getElementById("out").classList.add("show");
+  document.getElementById("copy-note").textContent = "Send this to " + CONFIG.email;
+}
+form.addEventListener("submit", async e => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(form));
+  if (d._honey) return;
   if (!d.name || !d.brand || !d.email) {
-    document.getElementById("copy-note").textContent = "";
+    statusEl.className = "send-status err"; statusEl.textContent = "Please fill in your name, brand and work email.";
     [...form.querySelectorAll("[required]")].find(el=>!el.value).focus();
     return;
   }
   const subject = `Collaboration brief: ${d.brand} x money.lessons101`;
   const body = `Hi Anu,\n\nName: ${d.name}\nBrand: ${d.brand}\nEmail: ${d.email}\nFormat: ${d.format}\n\nBrief:\n${d.message || "(to discuss)"}\n`;
-  document.getElementById("out-text").textContent = `To: ${CONFIG.email}\nSubject: ${subject}\n\n${body}`;
-  document.getElementById("mail-btn").href = `mailto:${CONFIG.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  document.getElementById("out").classList.add("show");
-  document.getElementById("copy-note").textContent = "Send this to " + CONFIG.email;
+  sendBtn.disabled = true; statusEl.className = "send-status"; statusEl.textContent = "Sending…";
+  try {
+    const res = await fetch("https://formsubmit.co/ajax/" + CONFIG.email, {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "Accept": "application/json"},
+      body: JSON.stringify({
+        Name: d.name, Brand: d.brand, Email: d.email, Format: d.format, Brief: d.message || "(to discuss)",
+        _replyto: d.email, _subject: subject, _template: "table", _captcha: "false"
+      })
+    });
+    const j = await res.json().catch(() => ({}));
+    if (res.ok && String(j.success) === "true") {
+      statusEl.className = "send-status ok"; statusEl.textContent = "Thank you! Your brief has been sent. I'll reply within two working days.";
+      form.reset();
+      document.getElementById("out").classList.remove("show");
+    } else { throw new Error(j.message || "send failed"); }
+  } catch (err) {
+    statusEl.className = "send-status err"; statusEl.textContent = "Couldn't send automatically. Please email the brief below instead.";
+    showFallback(d, subject, body);
+  } finally { sendBtn.disabled = false; }
 });
 document.getElementById("copy-btn").addEventListener("click", async () => {
   const note = document.getElementById("copy-note");
