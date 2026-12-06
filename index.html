@@ -183,6 +183,11 @@ label{display:block;font-family:var(--font-mono);font-size:12px;letter-spacing:.
 input,select,textarea{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1.5px solid var(--rule);border-radius:4px;background:#fff;color:var(--ink)}
 input:focus,select:focus,textarea:focus{border-color:var(--ink);outline:none;box-shadow:0 0 0 3px #f2a51655}
 textarea{min-height:110px;resize:vertical}
+.req{color:var(--khata);font-weight:700;margin-left:2px}
+.req-note{margin:-4px 0 0;font-size:14px;color:var(--ink-soft)}
+.field-err{display:block;min-height:0;font-size:14px;color:var(--khata);margin-top:6px}
+.field-err:empty{display:none}
+input.invalid,select.invalid,textarea.invalid{border-color:var(--khata);background:#fff6f5}
 .row-submit{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .send-status{font-size:15px;color:var(--ink-soft)}
 .send-status.ok{color:#1d6b46;font-weight:600}
@@ -503,19 +508,22 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
     </div>
 
     <form id="brief" novalidate>
-      <div><label for="f-name">Your name</label><input id="f-name" name="name" required autocomplete="name"></div>
-      <div><label for="f-brand">Brand / company</label><input id="f-brand" name="brand" required autocomplete="organization"></div>
-      <div><label for="f-email">Work email</label><input id="f-email" name="email" type="email" required autocomplete="email"></div>
-      <div><label for="f-format">Format</label>
-        <select id="f-format" name="format">
+      <div><label for="f-name">Your name <span class="req" aria-hidden="true">*</span></label><input id="f-name" name="name" required minlength="2" maxlength="80" autocomplete="name" aria-describedby="f-name-err"><span class="field-err" id="f-name-err"></span></div>
+      <div><label for="f-brand">Brand / company <span class="req" aria-hidden="true">*</span></label><input id="f-brand" name="brand" required minlength="2" maxlength="100" autocomplete="organization" aria-describedby="f-brand-err"><span class="field-err" id="f-brand-err"></span></div>
+      <div><label for="f-email">Work email <span class="req" aria-hidden="true">*</span></label><input id="f-email" name="email" type="email" required maxlength="120" autocomplete="email" inputmode="email" aria-describedby="f-email-err"><span class="field-err" id="f-email-err"></span></div>
+      <div><label for="f-format">Format <span class="req" aria-hidden="true">*</span></label>
+        <select id="f-format" name="format" required aria-describedby="f-format-err">
+          <option value="" disabled selected>Choose a format</option>
           <option>Integrated story reel</option>
           <option>Animated ad for our channel</option>
           <option>Series sponsorship</option>
           <option>Book, app or course feature</option>
           <option>Not sure yet</option>
         </select>
+        <span class="field-err" id="f-format-err"></span>
       </div>
-      <div class="full"><label for="f-msg">What should viewers learn or do?</label><textarea id="f-msg" name="message" placeholder="Product, key message, timeline, budget range"></textarea></div>
+      <div class="full"><label for="f-msg">What should viewers learn or do? <span class="req" aria-hidden="true">*</span></label><textarea id="f-msg" name="message" required minlength="20" maxlength="2000" placeholder="Product, key message, timeline, budget range" aria-describedby="f-msg-err"></textarea><span class="field-err" id="f-msg-err"></span></div>
+      <p class="full req-note"><span class="req">*</span> All fields are required.</p>
       <input type="text" name="_honey" id="f-honey" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
       <div class="full row-submit"><button class="btn ink" type="submit" id="send-btn">Send my brief</button><span id="send-status" class="send-status" role="status" aria-live="polite"></span></div>
       <div class="out" id="out" aria-live="polite">
@@ -591,15 +599,50 @@ function showFallback(d, subject, body) {
   document.getElementById("out").classList.add("show");
   document.getElementById("copy-note").textContent = "Send this to " + CONFIG.email;
 }
+/* validation */
+const BLOCKED_DOMAINS = ["example.com","example.org","test.com","mailinator.com","yopmail.com","guerrillamail.com","10minutemail.com","tempmail.com","temp-mail.org","trashmail.com","sharklasers.com","getnada.com","dispostable.com","maildrop.cc","throwawaymail.com","fakeinbox.com","mintemail.com","emailondeck.com"];
+const FAKE_NAMES = ["abc","abcd","abcde","test","tester","testing","asdf","asd","qwerty","xyz","aaa","aaaa","demo","sample","fake","noreply","no-reply","123","1234","12345","user","email","mail","none","na","null"];
+const EMAIL_RE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+function emailProblem(v) {
+  v = v.trim().toLowerCase();
+  if (!v) return "Please enter your work email.";
+  if (!EMAIL_RE.test(v) || v.includes("..")) return "Please enter a valid email address, like name@company.com.";
+  const [local, domain] = v.split("@");
+  if (BLOCKED_DOMAINS.some(d => domain === d || domain.endsWith("." + d)) || /temp|trash|disposable|fake/.test(domain)) return "Please use a permanent email address, not a temporary one.";
+  if (FAKE_NAMES.includes(local) || /^(.)\1+$/.test(local)) return "This looks like a placeholder email. Please enter the one you actually use.";
+  return "";
+}
+function checkField(el) {
+  const v = (el.value || "").trim();
+  let msg = "";
+  if (el.id === "f-email") msg = emailProblem(v);
+  else if (!v) msg = {"f-name":"Please enter your name.","f-brand":"Please enter your brand or company.","f-format":"Please choose a format.","f-msg":"Please tell me a little about what you need."}[el.id] || "This field is required.";
+  else if (el.minLength > 0 && v.length < el.minLength) msg = el.id === "f-msg" ? `Please add a bit more detail (at least ${el.minLength} characters).` : `Please enter at least ${el.minLength} characters.`;
+  else if (el.id !== "f-msg" && el.id !== "f-format" && !/[A-Za-z\u0980-\u09FF]/.test(v)) msg = "Please enter a real name.";
+  const out = document.getElementById(el.id + "-err");
+  if (out) out.textContent = msg;
+  el.classList.toggle("invalid", !!msg);
+  el.setAttribute("aria-invalid", msg ? "true" : "false");
+  return !msg;
+}
+const FIELDS = ["f-name","f-brand","f-email","f-format","f-msg"].map(id => document.getElementById(id));
+FIELDS.forEach(el => {
+  el.addEventListener("blur", () => { if (el.value) checkField(el); });
+  el.addEventListener("input", () => { if (el.classList.contains("invalid")) checkField(el); });
+  el.addEventListener("change", () => { if (el.classList.contains("invalid")) checkField(el); });
+});
+
 form.addEventListener("submit", async e => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(form));
   if (d._honey) return;
-  if (!d.name || !d.brand || !d.email) {
-    statusEl.className = "send-status err"; statusEl.textContent = "Please fill in your name, brand and work email.";
-    [...form.querySelectorAll("[required]")].find(el=>!el.value).focus();
+  const bad = FIELDS.filter(el => !checkField(el));
+  if (bad.length) {
+    statusEl.className = "send-status err"; statusEl.textContent = "Please fix the highlighted fields.";
+    bad[0].focus();
     return;
   }
+  d.email = d.email.trim(); d.name = d.name.trim(); d.brand = d.brand.trim();
   const subject = `Collaboration brief: ${d.brand} x money.lessons101`;
   const body = `Hi Anu,\n\nName: ${d.name}\nBrand: ${d.brand}\nEmail: ${d.email}\nFormat: ${d.format}\n\nBrief:\n${d.message || "(to discuss)"}\n`;
   sendBtn.disabled = true; statusEl.className = "send-status"; statusEl.textContent = "Sending…";
@@ -615,7 +658,7 @@ form.addEventListener("submit", async e => {
     const j = await res.json().catch(() => ({}));
     if (res.ok && String(j.success) === "true") {
       statusEl.className = "send-status ok"; statusEl.textContent = "Thank you! Your brief has been sent. I'll reply within two working days.";
-      form.reset();
+      form.reset(); FIELDS.forEach(el => { el.classList.remove("invalid"); const o=document.getElementById(el.id+"-err"); if (o) o.textContent=""; });
       document.getElementById("out").classList.remove("show");
     } else { throw new Error(j.message || "send failed"); }
   } catch (err) {
